@@ -345,8 +345,14 @@ int32_t PasteboardClient::WritePasteData(PasteData& pasteData, std::vector<uint8
 }
 
 int32_t PasteboardClient::SetPasteData(PasteData& pasteData, std::shared_ptr<PasteboardDelayGetter> delayGetter,
-    std::map<uint32_t, std::shared_ptr<UDMF::EntryGetter>> entryGetters)
+    std::map<uint32_t, std::shared_ptr<UDMF::EntryGetter>> entryGetters,
+    std::map<uint32_t, sptr<IPasteboardFuseGetter>> fuseGetters)
 {
+    // fuseGetters not wired yet on cross-platform: there is no FUSE consumer on
+    // ArkUI-X, so virtual-file on-demand callbacks are intentionally dropped here.
+    (void)fuseGetters;
+    (void)delayGetter;
+    (void)entryGetters;
     auto clipboardProxy = Plugin::ClipboardProxy::GetInstance();
     if (clipboardProxy == nullptr) {
         return static_cast<int32_t>(PasteboardError::UNKNOWN_ERROR);
