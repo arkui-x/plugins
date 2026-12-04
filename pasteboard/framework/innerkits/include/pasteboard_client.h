@@ -21,6 +21,7 @@
 #include <singleton.h>
 
 #include "entity_recognition_observer.h"
+#include "ipasteboard_fuse_getter.h"
 #include "message_parcel_warp.h"
 #include "pasteboard_delay_getter_client.h"
 #include "pasteboard_disposable_observer.h"
@@ -299,10 +300,12 @@ public:
      * @param pasteData the object of the PasteData.
      * @param pasteData the object of the PasteboardDelayGetter.
      * @param pasteData the map of the EntryGetter.
+     * @param pasteData the map of the FuseGetter.
      * @return int32_t.
      */
     int32_t SetPasteData(PasteData &pasteData, std::shared_ptr<PasteboardDelayGetter> delayGetter = nullptr,
-        std::map<uint32_t, std::shared_ptr<UDMF::EntryGetter>> entryGetters = {});
+        std::map<uint32_t, std::shared_ptr<UDMF::EntryGetter>> entryGetters = {},
+        std::map<uint32_t, sptr<IPasteboardFuseGetter>> fuseGetters = {});
 
     /**
      * SetPasteData

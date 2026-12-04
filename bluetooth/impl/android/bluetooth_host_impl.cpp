@@ -306,12 +306,7 @@ int32_t BluetoothHostImpl::StartCrediblePair(int32_t transport, const std::strin
     return 0;
 }
 
-bool BluetoothHostImpl::CancelPairing(int32_t transport, const std::string& address)
-{
-    return false;
-}
-
-int32_t BluetoothHostImpl::CancelPairingByInitiator(int32_t transport, const std::string &address)
+int32_t BluetoothHostImpl::CancelPairing(int32_t transport, const std::string& address)
 {
     return 0;
 }

@@ -63,6 +63,7 @@ ohos_source_set("pasteboard_data") {
     "src/paste_data.cpp",
     "src/paste_data_record.cpp",
     "src/pasteboard_utils.cpp",
+    "src/pasteboard_virtual_entry.cpp",
   ]
   sources += pasteboard_tlv_sources
 
