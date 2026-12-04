@@ -18,6 +18,7 @@ common_plugin_libs = [
   "accessibility",
   "arkui/advanced/dialog",
   "arkui/advanced/segmentbutton",
+  "arkui/advanced/segmentbuttonv2",
   "arkui/advanced/subheader",
   "arkui/advanced/toolbar",
   "arkui/advanced/counter",
