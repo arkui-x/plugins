@@ -369,15 +369,27 @@ ErrorCode Bridge::UnRegisterMethod(const std::string& methodName)
 
 void Bridge::SetMessageListener(std::shared_ptr<MethodData>& callback)
 {
-    std::lock_guard<std::mutex> lock(messageCallbackLock_);
-    std::shared_ptr<MethodData> oldCallback = std::move(messageCallback_);
-    messageCallback_ = callback;
-    if (oldCallback) {
-        auto* asyncEvent = oldCallback->GetAsyncEvent();
-        if (asyncEvent != nullptr && asyncEvent->GetEnv() != nullptr) {
-            oldCallback->ReleaseEvent();
-        }
+    std::shared_ptr<MethodData> oldCallback;
+    {
+        std::lock_guard<std::mutex> lock(messageCallbackLock_);
+        oldCallback = std::move(messageCallback_);
+        messageCallback_ = callback;
     }
+    if (!oldCallback) {
+        return;
+    }
+    auto* asyncEvent = oldCallback->GetAsyncEvent();
+    if (asyncEvent == nullptr || asyncEvent->GetEnv() == nullptr) {
+        return;
+    }
+    auto handle = BridgeEventHandle::GetInstance(asyncEvent->GetEnv());
+    if (!handle) {
+        LOGE("SetMessageListener: js thread handle null, old listener event kept");
+        return;
+    }
+    handle->RunTaskOnJsThread([oldCallback]() {
+        oldCallback->ReleaseEvent();
+    });
 }
 
 void Bridge::SetAvailable(bool available)
