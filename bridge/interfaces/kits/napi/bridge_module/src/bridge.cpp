@@ -375,12 +375,21 @@ void Bridge::SetMessageListener(std::shared_ptr<MethodData>& callback)
         oldCallback = std::move(messageCallback_);
         messageCallback_ = callback;
     }
-    if (oldCallback) {
-        auto* asyncEvent = oldCallback->GetAsyncEvent();
-        if (asyncEvent != nullptr && asyncEvent->GetEnv() != nullptr) {
-            oldCallback->ReleaseEvent();
-        }
+    if (!oldCallback) {
+        return;
     }
+    auto* asyncEvent = oldCallback->GetAsyncEvent();
+    if (asyncEvent == nullptr || asyncEvent->GetEnv() == nullptr) {
+        return;
+    }
+    auto handle = BridgeEventHandle::GetInstance(asyncEvent->GetEnv());
+    if (!handle) {
+        LOGE("SetMessageListener: js thread handle null, old listener event kept");
+        return;
+    }
+    handle->RunTaskOnJsThread([oldCallback]() {
+        oldCallback->ReleaseEvent();
+    });
 }
 
 void Bridge::SetAvailable(bool available)
