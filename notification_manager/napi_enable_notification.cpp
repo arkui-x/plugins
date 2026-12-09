@@ -86,6 +86,7 @@ __attribute__((no_sanitize("cfi"))) napi_value NapiIsNotificationEnabled(napi_en
     }
     napi_value promise = nullptr;
     Common::PaddingCallbackPromiseInfo(env, params.callback, asynccallbackinfo->info, promise);
+    bool isCallback = asynccallbackinfo->info.isCallback;
     NotificationHelper::IsAllowedNotifySelf(static_cast<void*>(asynccallbackinfo), [](void* data, int32_t code, bool isEnable) {
         auto* asynccallbackinfo = static_cast<AsyncCallbackInfoIsEnable*>(data);
         asynccallbackinfo->info.errorCode = code;
@@ -94,7 +95,6 @@ __attribute__((no_sanitize("cfi"))) napi_value NapiIsNotificationEnabled(napi_en
             asynccallbackinfo->env, static_cast<void*>(asynccallbackinfo));
     });
 
-    bool isCallback = asynccallbackinfo->info.isCallback;
     if (isCallback) {
         return Common::NapiGetNull(env);
     } else {
@@ -134,6 +134,7 @@ napi_value NapiRequestEnableNotification(napi_env env, napi_callback_info info)
     }
     napi_value promise = nullptr;
     Common::PaddingCallbackPromiseInfo(env, params.callback, asynccallbackinfo->info, promise);
+    bool isCallback = asynccallbackinfo->info.isCallback;
 
     NotificationHelper::RequestEnableNotification(static_cast<void*>(asynccallbackinfo), [](void* data, int32_t code) {
         auto* asynccallbackinfo = static_cast<AsyncCallbackInfoIsEnable*>(data);
@@ -142,7 +143,6 @@ napi_value NapiRequestEnableNotification(napi_env env, napi_callback_info info)
             asynccallbackinfo->env, static_cast<void*>(asynccallbackinfo));
     });
 
-    bool isCallback = asynccallbackinfo->info.isCallback;
     if (isCallback) {
         return Common::NapiGetNull(env);
     } else {
