@@ -106,6 +106,7 @@ napi_value NapiPublish(napi_env env, napi_callback_info info)
     }
     asynccallbackinfo->request = params.request;
     Common::PaddingCallbackPromiseInfo(env, params.callback, asynccallbackinfo->info, promise);
+    bool isCallback = asynccallbackinfo->info.isCallback;
     NotificationHelper::PublishNotification(asynccallbackinfo->request, static_cast<void*>(asynccallbackinfo), [](void* data, int32_t code) {
         AsyncCallbackInfoPublish *asynccallbackinfo = static_cast<AsyncCallbackInfoPublish *>(data);
         if (asynccallbackinfo) {
@@ -122,7 +123,6 @@ napi_value NapiPublish(napi_env env, napi_callback_info info)
         }
     });
 
-    bool isCallback = asynccallbackinfo->info.isCallback;
     if (isCallback) {
         LOGD("napiPublish callback is nullptr.");
         return Common::NapiGetNull(env);
