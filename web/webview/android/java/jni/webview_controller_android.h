@@ -30,6 +30,7 @@ public:
     ErrCode LoadData(const std::string& data, const std::string& mimeType, const std::string& encoding,
         const std::string& baseUrl, const std::string& historyUrl) override;
     std::string GetUrl() override;
+    std::string GetLastJavascriptProxyCallingFrameUrl() override;
     bool AccessForward() override;
     bool AccessBackward() override;
     ErrCode Forward() override;

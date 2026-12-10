@@ -96,6 +96,10 @@ public:
     virtual ErrCode LoadData(const std::string& data, const std::string& mimeType, const std::string& encoding,
         const std::string& baseUrl, const std::string& historyUrl) = 0;
     virtual std::string GetUrl() = 0;
+    virtual std::string GetLastJavascriptProxyCallingFrameUrl()
+    {
+        return "";
+    }
     virtual bool AccessBackward() = 0;
     virtual bool AccessForward() = 0;
     virtual ErrCode Backward() = 0;

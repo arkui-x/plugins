@@ -49,6 +49,11 @@ std::string WebviewControllerAndroid::GetUrl()
     return WebviewControllerJni::GetUrl(webId_);
 }
 
+std::string WebviewControllerAndroid::GetLastJavascriptProxyCallingFrameUrl()
+{
+    return WebviewControllerJni::GetLastJavascriptProxyCallingFrameUrl(webId_);
+}
+
 bool WebviewControllerAndroid::AccessForward()
 {
     return WebviewControllerJni::AccessForward(webId_);

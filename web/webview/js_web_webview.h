@@ -75,6 +75,7 @@ private:
     static napi_value LoadData(napi_env env, napi_callback_info info);
 
     static napi_value GetUrl(napi_env env, napi_callback_info info);
+    static napi_value GetLastJavascriptProxyCallingFrameUrl(napi_env env, napi_callback_info info);
 
     static napi_value AccessForward(napi_env env, napi_callback_info info);
 

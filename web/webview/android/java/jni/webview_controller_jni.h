@@ -35,6 +35,7 @@ public:
     static ErrCode LoadData(int id, const std::string& data, const std::string& mimeType, const std::string& encoding,
         const std::string& baseUrl, const std::string& historyUrl);
     static std::string GetUrl(int id);
+    static std::string GetLastJavascriptProxyCallingFrameUrl(int id);
     static bool AccessForward(int id);
     static bool AccessBackward(int id);
     static void Forward(int id);
