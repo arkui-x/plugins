@@ -17,6 +17,7 @@ common_plugin_libs = [
   "ability_access_ctrl",
   "accessibility",
   "arkui/advanced/dialog",
+  "arkui/advanced/dialogv2",
   "arkui/advanced/segmentbutton",
   "arkui/advanced/segmentbuttonv2",
   "arkui/advanced/subheader",
