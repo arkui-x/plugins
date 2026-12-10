@@ -37,18 +37,18 @@ std::shared_ptr<AVMetadataHelper> AVMetadataHelperFactory::CreateAVMetadataHelpe
 AVMetadataHelperImpl::AVMetadataHelperImpl()
 {
     Plugin::AVMetadataHelperJni::CreateMetadataRetriever((long)this);
-    MEDIA_LOGD("AVMetadataHelperImpl:0x%{public}06" PRIXPTR " Instances create", FAKE_POINTER(this));
+    MEDIA_LOGD("AVMetadataHelperImpl:%{public}" PRIu64 " Instances create", uniqueId_);
 }
 
 AVMetadataHelperImpl::~AVMetadataHelperImpl()
 {
     Plugin::AVMetadataHelperJni::ReleaseMetadataRetriever((long)this);
-    MEDIA_LOGD("AVMetadataHelperImpl:0x%{public}06" PRIXPTR " Instances destroy", FAKE_POINTER(this));
+    MEDIA_LOGD("AVMetadataHelperImpl:%{public}" PRIu64 " Instances destroy", uniqueId_);
 }
 
 int32_t AVMetadataHelperImpl::SetHelperCallback(const std::shared_ptr<HelperCallback> &callback)
 {
-    MEDIA_LOGD("AVMetadataHelperImpl:0x%{public}06" PRIXPTR " SetHelperCallback in", FAKE_POINTER(this));
+    MEDIA_LOGD("AVMetadataHelperImpl:%{public}" PRIu64 " SetHelperCallback in", uniqueId_);
 
     CHECK_AND_RETURN_RET_LOG(callback != nullptr, MSERR_INVALID_VAL, "callback is nullptr");
     return Plugin::AVMetadataHelperJni::SetHelperCallback((long)this, callback);
@@ -83,7 +83,7 @@ int32_t AVMetadataHelperImpl::SetSource(int32_t fd, int64_t offset, int64_t size
 
 int32_t AVMetadataHelperImpl::SetSource(const std::shared_ptr<IMediaDataSource> &dataSrc)
 {
-    MEDIA_LOGD("AVMetadataHelperImpl:0x%{public}06" PRIXPTR " SetSource in(dataSrc)", FAKE_POINTER(this));
+    MEDIA_LOGD("AVMetadataHelperImpl:%{public}" PRIu64 " SetSource in(dataSrc)", uniqueId_);
     CHECK_AND_RETURN_RET_LOG(dataSrc != nullptr, MSERR_INVALID_VAL, "failed to create data source");
     return Plugin::AVMetadataHelperJni::SetSource((long)this, dataSrc);
 }
@@ -97,7 +97,7 @@ std::string AVMetadataHelperImpl::ResolveMetadata(int32_t key)
 
 std::unordered_map<int32_t, std::string> AVMetadataHelperImpl::ResolveMetadata()
 {
-    MEDIA_LOGD("AVMetadataHelperImpl:0x%{public}06" PRIXPTR " ResolveMetadata in()", FAKE_POINTER(this));
+    MEDIA_LOGD("AVMetadataHelperImpl:%{public}" PRIu64 " ResolveMetadata in()", uniqueId_);
     return Plugin::AVMetadataHelperJni::ResolveMetadata((long)this);
 }
 

@@ -55,13 +55,13 @@ int32_t RecorderImpl::GetLocation(Location &location)
 
 RecorderImpl::RecorderImpl()
 {
-    MEDIA_LOGD("0x%{public}06" PRIXPTR " Instances create", FAKE_POINTER(this));
+    MEDIA_LOGD("%{public}" PRIu64 " Instances create", uniqueId_);
     recorderAdapter_ = [[RecorderAdapter alloc]init];
 }
 
 RecorderImpl::~RecorderImpl()
 {
-    MEDIA_LOGD("0x%{public}06" PRIXPTR " Instances destroy", FAKE_POINTER(this));
+    MEDIA_LOGD("%{public}" PRIu64 " Instances destroy", uniqueId_);
     recorderAdapter_ = nil;
 }
 
@@ -133,6 +133,11 @@ int32_t RecorderImpl::RecorderImpl::SetVideoEnableBFrame(int32_t sourceId, bool 
 }
 
 int32_t RecorderImpl::SetVideoSqrFactor(int32_t sourceId, int32_t sqrFactor)
+{
+    return MSERR_OK;
+}
+
+int32_t RecorderImpl::SetVideoEnableRoi(int32_t sourceId, bool enableRoi)
 {
     return MSERR_OK;
 }

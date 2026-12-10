@@ -17,6 +17,7 @@
 #define AVMETADATAHELPER_IMPL_H
 
 #include "avmetadatahelper.h"
+#include "media_unique_id.h"
 #include "nocopyable.h"
 
 namespace OHOS {
@@ -51,6 +52,8 @@ public:
     int32_t SetHelperCallback(const std::shared_ptr<HelperCallback> &callback) override;
     int32_t GetTimeByFrameIndex(uint32_t index, uint64_t &time) override;
     int32_t GetFrameIndexByTime(uint64_t time, uint32_t &index) override;
+private:
+    uint64_t uniqueId_ = AllocateUniqueId();
 };
 } // namespace Media
 } // namespace OHOS

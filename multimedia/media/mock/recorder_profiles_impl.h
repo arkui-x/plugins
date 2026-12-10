@@ -16,6 +16,7 @@
 #ifndef RECORDERPROFILES_IMPL_H
 #define RECORDERPROFILES_IMPL_H
 
+#include "media_unique_id.h"
 #include "nocopyable.h"
 #include "recorder_profiles.h"
 
@@ -51,6 +52,7 @@ public:
 private:
     RecorderProfilesImpl();
     int32_t Init();
+    uint64_t uniqueId_ = AllocateUniqueId();
 };
 }  // namespace Media
 }  // namespace OHOS

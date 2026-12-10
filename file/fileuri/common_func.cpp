@@ -64,5 +64,10 @@ std::string CommonFunc::GetUriFromPath(const std::string& path)
 
     return FILE_SCHEME_PREFIX + bundleName + SandboxHelper::Encode(normalizedPath);
 }
+
+std::string CommonFunc::GetUriFromPathWithExtName(const std::string &path, const std::string &extensionName)
+{
+    return "";
+}
 } // namespace AppFileService
 } // namespace OHOS

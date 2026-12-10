@@ -46,7 +46,8 @@ int32_t TaskQueue::Start()
         MSERR_OK, "Started already, ignore ! [%{public}s]", name_.c_str());
     isExit_ = false;
     thread_ = std::make_unique<std::thread>(&TaskQueue::TaskProcessor, this);
-    MEDIA_LOGI("0x%{public}06" PRIXPTR " Instance thread started [%{public}s]", FAKE_POINTER(this), name_.c_str());
+    uint64_t uniqueId_ = AllocateUniqueId();
+    MEDIA_LOGI("%{public}" PRIu64 " Instance thread started [%{public}s]", uniqueId_, name_.c_str());
     return MSERR_OK;
 }
 

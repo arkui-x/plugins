@@ -25,6 +25,7 @@ public:
     static std::string GetSelfBundleName();
     static std::string GetUriFromPath(const std::string& path);
     static bool EndsWith(const std::string& str, const std::string& suffix);
+    static std::string GetUriFromPathWithExtName(const std::string &path, const std::string &extensionName);
 };
 } // namespace AppFileService
 } // namespace OHOS

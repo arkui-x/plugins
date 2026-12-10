@@ -38,24 +38,24 @@ std::shared_ptr<Player> PlayerFactory::CreatePlayer(const PlayerProducer produce
 
 int32_t PlayerImpl::Init()
 {
-    MEDIA_LOGD("PlayerImpl:0x%{public}06" PRIXPTR " Init in", FAKE_POINTER(this));
+    MEDIA_LOGD("PlayerImpl:%{public}" PRIu64 " Init in", uniqueId_);
     return Plugin::PlayerJni::CreatePlayer(long(this));
 }
 
 PlayerImpl::PlayerImpl()
 {
-    MEDIA_LOGD("PlayerImpl:0x%{public}06" PRIXPTR " Instances create", FAKE_POINTER(this));
+    MEDIA_LOGD("PlayerImpl:%{public}" PRIu64 " Instances create", uniqueId_);
 }
 
 PlayerImpl::~PlayerImpl()
 {
-    MEDIA_LOGD("PlayerImpl:0x%{public}06" PRIXPTR " Instances destroy", FAKE_POINTER(this));
+    MEDIA_LOGD("PlayerImpl:%{public}" PRIu64 " Instances destroy", uniqueId_);
     Plugin::PlayerJni::ReleasePlayer(long(this));
 }
 
 int32_t PlayerImpl::SetSource(const std::shared_ptr<IMediaDataSource> &dataSrc)
 {
-    MEDIA_LOGD("PlayerImpl:0x%{public}06" PRIXPTR " SetSource in(dataSrc)", FAKE_POINTER(this));
+    MEDIA_LOGD("PlayerImpl:%{public}" PRIu64 " SetSource in(dataSrc)", uniqueId_);
     CHECK_AND_RETURN_RET_LOG(dataSrc != nullptr, MSERR_INVALID_VAL, "failed to create data source");
 
     return Plugin::PlayerJni::setDataSource(long(this), dataSrc);
@@ -78,7 +78,7 @@ int32_t PlayerImpl::AddSubSource(const std::string &url)
 
 int32_t PlayerImpl::AddSubSource(int32_t fd, int64_t offset, int64_t size)
 {
-    MEDIA_LOGD("PlayerImpl:0x%{public}06" PRIXPTR " AddSubSource in(fd)", FAKE_POINTER(this));
+    MEDIA_LOGD("PlayerImpl:%{public}" PRIu64 " AddSubSource in(fd)", uniqueId_);
 
     return MSERR_OK;
 }
@@ -207,7 +207,7 @@ int32_t PlayerImpl::SetVideoSurface(sptr<Surface> surface)
 
 bool PlayerImpl::IsPlaying()
 {
-    MEDIA_LOGD("PlayerImpl:0x%{public}06" PRIXPTR " IsPlaying in", FAKE_POINTER(this));
+    MEDIA_LOGD("PlayerImpl:%{public}" PRIu64 " IsPlaying in", uniqueId_);
 
     return false;
 }

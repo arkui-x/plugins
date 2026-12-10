@@ -300,7 +300,8 @@ int BluetoothGattClientImpl::ReadCharacteristicByUuid(int32_t appId, const std::
 }
 
 int BluetoothGattClientImpl::WriteCharacteristic(
-    int32_t appId, BluetoothGattCharacteristic* characteristic, bool withoutRespond, bool isWithContext)
+    int32_t appId, BluetoothGattCharacteristic* characteristic, bool withoutRespond,
+    bool isWithContext, bool isCongestionReportEnabled)
 {
     BluetoothGattCharacteristic gattCharacteristic = BluetoothGattCharacteristic(*characteristic);
     uint8_t* rawData = gattCharacteristic.value_.get();

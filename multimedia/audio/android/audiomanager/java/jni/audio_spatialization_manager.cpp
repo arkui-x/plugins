@@ -258,5 +258,12 @@ int32_t AudioSpatializationManager::DownloadPersonalizedHRTF(const int32_t fd, c
     AUDIO_WARNING_LOG("%{public}s is not supported.", __func__);
     return ERR_NOT_SUPPORTED;
 }
+
+int32_t AudioSpatializationManager::DownloadAudioEffectFile(const int32_t fd, const int64_t length,
+    const AudioEffectFileType fileType)
+{
+    AUDIO_WARNING_LOG("%{public}s is not supported.", __func__);
+    return ERR_NOT_SUPPORTED;
+}
 } // namespace AudioStandard
 } // namespace OHOS

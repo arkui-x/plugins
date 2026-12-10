@@ -16,6 +16,7 @@
 #define AVMETADATAHELPER_IMPL_H
 
 #include "avmetadatahelper.h"
+#include "media_unique_id.h"
 #include "nocopyable.h"
 #import "avmetadatahelper_adapter.h"
 
@@ -54,6 +55,7 @@ public:
     int32_t GetFrameIndexByTime(uint64_t time, uint32_t &index) override;
 private:
     AVMetadataHelperAdapter *avMetadataHelperAdapter_ = nil;
+    uint64_t uniqueId_ = AllocateUniqueId();
 };
 } // namespace Media
 } // namespace OHOS
