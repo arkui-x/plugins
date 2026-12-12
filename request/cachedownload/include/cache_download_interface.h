@@ -234,14 +234,20 @@ private:
     /** Executes an HTTP download for the given URL. */
     void ExecuteDownload(const std::string& url, const CacheDownloadOptions& options);
 
-    /** Notifies all registered success callbacks for a URL. */
-    void NotifySuccess(const std::string& url);
+    /** Notifies all registered success callbacks for a URL. The completion
+     *  payload is carried alongside the notification so that a callback which
+     *  synchronously reads the bytes does not depend on cache state. */
+    void NotifySuccess(const std::string& url, const std::shared_ptr<RamCache>& data);
 
     /** Notifies all registered error callbacks for a URL. */
     void NotifyError(const std::string& url, const CacheDownloadError& error);
 
     /** Starts a download attempt using the given context. */
     void StartDownload(const std::shared_ptr<DownloadContext>& ctx);
+
+    /** Fails the current attempt: RUNNING→FAIL CAS (skip when cancelled),
+     *  notifies error, and drops the context references. */
+    void FailAttempt(const std::shared_ptr<DownloadContext>& ctx, const std::string& message);
 
     /** Retries a failed download attempt. */
     void RetryDownload(const std::shared_ptr<DownloadContext>& ctx);

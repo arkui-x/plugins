@@ -17,6 +17,8 @@
 #include "cache_manager.h"
 #include "cache_log.h"
 
+#include <mutex>
+
 namespace OHOS::Plugin::CacheDownload {
 
 TaskHandle::TaskHandle(const std::string& taskId,
@@ -36,25 +38,43 @@ void TaskHandle::Cancel()
     if (state_.compare_exchange_strong(expected, TASK_STATE_CANCEL) ||
         state_.compare_exchange_strong(expectedInit, TASK_STATE_CANCEL)) {
         CDLOG_INFO("TaskHandle::Cancel taskId=" CDLOG_FMT_PUBLIC_S, GetBriefTaskId(taskId_).c_str());
-        if (cancelCallback_) {
-            cancelCallback_();
+        // Move the callback out under the lock, invoke outside it: a
+        // concurrently running Clear/SetCancelCallback would otherwise race
+        // with the call, and moving (instead of copying) keeps the callback
+        // one-shot (native task.rs cancel() uses handle.take()).
+        std::function<void()> cb;
+        {
+            std::lock_guard<std::mutex> lock(cancelCbMutex_);
+            cb = std::move(cancelCallback_);
+        }
+        if (cb) {
+            cb();
         }
     }
 }
 
 void TaskHandle::SetCancelCallback(std::function<void()> callback)
 {
+    std::lock_guard<std::mutex> lock(cancelCbMutex_);
     cancelCallback_ = std::move(callback);
+}
+
+void TaskHandle::ClearCancelCallback()
+{
+    std::lock_guard<std::mutex> lock(cancelCbMutex_);
+    cancelCallback_ = nullptr;
 }
 
 void TaskHandle::Reset()
 {
     CDLOG_DEBUG("TaskHandle::Reset taskId=" CDLOG_FMT_PUBLIC_S, GetBriefTaskId(taskId_).c_str());
-    uint8_t expected = TASK_STATE_CANCEL;
-    // Allow reset from cancel back to init (for retry)
-    state_.compare_exchange_strong(expected, TASK_STATE_INIT);
-    // Also allow reset from fail
-    expected = TASK_STATE_FAIL;
+    // Only allow reset from fail. Cancel is a sticky terminal state (native
+    // task.rs reset() returns early once the finish flag is set), so a retry
+    // must never resurrect a cancelled task. Keeping FAIL->INIT (slightly
+    // looser than native, where finish covers FAIL too) is deliberate: no
+    // current caller can reach here on a finished task — RetryDownload checks
+    // IsFinished() first and the network-restore path filters finished tasks.
+    uint8_t expected = TASK_STATE_FAIL;
     state_.compare_exchange_strong(expected, TASK_STATE_INIT);
 }
 
