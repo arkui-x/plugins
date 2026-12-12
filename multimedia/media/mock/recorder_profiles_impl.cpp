@@ -42,12 +42,12 @@ int32_t RecorderProfilesImpl::Init()
 
 RecorderProfilesImpl::RecorderProfilesImpl()
 {
-    MEDIA_LOGD("RecorderProfilesImpl:0x%{public}06" PRIXPTR " Instances create", FAKE_POINTER(this));
+    MEDIA_LOGD("RecorderProfilesImpl:%{public}" PRIu64 " Instances create", uniqueId_);
 }
 
 RecorderProfilesImpl::~RecorderProfilesImpl()
 {
-    MEDIA_LOGD("RecorderProfilesImpl:0x%{public}06" PRIXPTR " Instances destroy", FAKE_POINTER(this));
+    MEDIA_LOGD("RecorderProfilesImpl:%{public}" PRIu64 " Instances destroy", uniqueId_);
 }
 }  // namespace Media
 }  // namespace OHOS

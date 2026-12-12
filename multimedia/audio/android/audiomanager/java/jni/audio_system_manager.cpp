@@ -632,6 +632,12 @@ int32_t AudioSystemManager::GetSelfAppVolume(int32_t &volumeLevel) const
     return ERR_NOT_SUPPORTED;
 }
 
+int32_t AudioSystemManager::GetSelfAppVolumePercentage(int32_t &volumePercentage) const
+{
+    AUDIO_WARNING_LOG("%{public}s is not supported.", __func__);
+    return ERR_NOT_SUPPORTED;
+}
+
 int32_t AudioSystemManager::SetAppVolumeMuted(int32_t appUid, bool muted, int32_t volumeFlag)
 {
     AUDIO_WARNING_LOG("%{public}s is not supported.", __func__);

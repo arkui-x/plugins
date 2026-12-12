@@ -38,8 +38,8 @@ public:
     int DeregisterApplication(int appId) override;
     int AddService(int32_t appId, BluetoothGattService* services) override;
     int RemoveService(int32_t appId, const BluetoothGattService& services) override;
-    int NotifyClient(
-        const BluetoothGattDevice& device, BluetoothGattCharacteristic* characteristic, bool needConfirm) override;
+    int NotifyClient(const BluetoothGattDevice& device, BluetoothGattCharacteristic* characteristic,
+        bool needConfirm, bool isCongestionReportEnabled) override;
     int RespondCharacteristicRead(
         const BluetoothGattDevice& device, BluetoothGattCharacteristic* characteristic, int32_t ret) override;
     int RespondCharacteristicWrite(

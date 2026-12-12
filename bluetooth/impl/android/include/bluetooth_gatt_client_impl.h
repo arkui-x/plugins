@@ -71,7 +71,7 @@ public:
     int ReadCharacteristicByUuid(int32_t appId, const std::string& uuid,
         int32_t startHandle = 0x0001, int32_t endHandle = 0xFFFF) override;
     int WriteCharacteristic(int32_t appId, BluetoothGattCharacteristic *characteristic, bool withoutRespond,
-        bool isWithContext) override;
+        bool isWithContext, bool isCongestionReportEnabled) override;
     int SignedWriteCharacteristic(int32_t appId, BluetoothGattCharacteristic* characteristic) override;
     int ReadDescriptor(int32_t appId, const BluetoothGattDescriptor& descriptor) override;
     int WriteDescriptor(int32_t appId, BluetoothGattDescriptor* descriptor) override;

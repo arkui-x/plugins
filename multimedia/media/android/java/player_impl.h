@@ -17,6 +17,7 @@
 #define PLAYER_IMPL_H
 
 #include "player.h"
+#include "media_unique_id.h"
 #include "nocopyable.h"
 
 namespace OHOS {
@@ -75,6 +76,8 @@ public:
     int32_t SetMediaMuted(OHOS::Media::MediaType mediaType, bool isMuted) override;
     bool ReleaseClientListener() override;
     int32_t Init();
+private:
+    uint64_t uniqueId_ = AllocateUniqueId();
 };
 } // namespace Media
 } // namespace OHOS

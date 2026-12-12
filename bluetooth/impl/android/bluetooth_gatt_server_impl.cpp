@@ -110,8 +110,8 @@ int BluetoothGattServerImpl::RemoveService(int32_t appId, const BluetoothGattSer
     return ret;
 }
 
-int BluetoothGattServerImpl::NotifyClient(
-    const BluetoothGattDevice& device, BluetoothGattCharacteristic* characteristic, bool needConfirm)
+int BluetoothGattServerImpl::NotifyClient(const BluetoothGattDevice& device,
+    BluetoothGattCharacteristic* characteristic, bool needConfirm, bool isCongestionReportEnabled)
 {
     CHECK_AND_RETURN_LOG_RET(characteristic != nullptr, BT_ERR_INTERNAL_ERROR, "failed: characteristic is null");
 

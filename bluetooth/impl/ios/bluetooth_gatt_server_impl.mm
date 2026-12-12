@@ -318,8 +318,8 @@ CBMutableCharacteristic* GetCurrentCharacteristic(uint16_t currentHandle, Blueto
     return character;
 }
 
-int BluetoothGattServerImpl::NotifyClient(
-    const BluetoothGattDevice& device, BluetoothGattCharacteristic* characteristic, bool needConfirm)
+int BluetoothGattServerImpl::NotifyClient(const BluetoothGattDevice& device,
+    BluetoothGattCharacteristic* characteristic, bool needConfirm, bool isCongestionReportEnabled)
 {
     if (characteristic == nullptr) {
         HILOGE("characteristic is null");
