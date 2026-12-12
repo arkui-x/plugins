@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+#include <new>
+
 #include "http_module.h"
 
 #include "cache_proxy.h"
@@ -55,8 +57,19 @@ napi_value HttpModuleExports::InitHttpModule(napi_env env, napi_value exports)
     DefineHttpRequestClass(env, exports);
     DefineHttpResponseCacheClass(env, exports);
     InitHttpProperties(env, exports);
+    auto envWrapper = new (std::nothrow) napi_env;
+    if (envWrapper == nullptr) {
+        NETSTACK_LOGE("InitHttpModule new envWrapper failed");
+        return nullptr;
+    }
+    *envWrapper = env;
+    napi_status status = napi_add_env_cleanup_hook(env, NapiUtils::HookForEnvCleanup, envWrapper);
+    if (status != napi_ok) {
+        NETSTACK_LOGE("napi_add_env_cleanup_hook failed: %{public}d", status);
+        delete envWrapper;
+        return nullptr;
+    }
     NapiUtils::SetEnvValid(env);
-    napi_add_env_cleanup_hook(env, NapiUtils::HookForEnvCleanup, env);
 
     return exports;
 }
