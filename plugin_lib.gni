@@ -34,6 +34,7 @@ common_plugin_libs = [
   "arkui/advanced/exceptionprompt",
   "arkui/advanced/gridobjectsortcomponent",
   "arkui/advanced/chipgroup",
+  "arkui/advanced/datepickercomponent",
   "arkui/mock",
   "arkui/modifier",
   "bluetooth/access",
