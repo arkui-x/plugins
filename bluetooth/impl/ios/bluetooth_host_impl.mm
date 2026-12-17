@@ -587,5 +587,15 @@ int32_t BluetoothHostImpl::GetBleMacByBrMac(const std::string &brMac, std::strin
 {
     return 0;
 }
+
+int32_t BluetoothHostImpl::StartSnoopCapture(int &fd)
+{
+    return 0;
+}
+
+int32_t BluetoothHostImpl::StopSnoopCapture()
+{
+    return 0;
+}
 } // namespace Bluetooth
 } // namespace OHOS
