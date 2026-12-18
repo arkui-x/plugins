@@ -1,18 +1,21 @@
 
 [Default]
-* @seaside_wu1 @lixingchi1 @sunbees @ZhangYu-Home
+* @seaside_wu1 @ZhangYu-Home
 
 [Config Files]
-.clang-format @longruoluo @lanshouren @sunfei2021
-LICENSE @longruoluo @lanshouren @sunfei2021
-.gitcode/  @longruoluo @lanshouren @sunfei2021 @seaside_wu1 @lixingchi1 @sunbees @ZhangYu-Home
-plugin_lib.gni @longruoluo @lanshouren @sunfei2021 @ZhangYu-Home
+.clang-format @longruoluo @sunfei2021
+LICENSE @longruoluo @sunfei2021
+.gitcode/  @seaside_wu1 @ZhangYu-Home
+plugin_lib.gni @longruoluo @seaside_wu1 @ZhangYu-Home
 
 [Document]
-README-EN.md @longruoluo @lanshouren @sunfei2021 @ZhangYu-Home
-README.md @longruoluo @lanshouren @sunfei2021 @ZhangYu-Home
+README-EN.md @longruoluo @seaside_wu1 @ZhangYu-Home
+README.md @longruoluo @seaside_wu1 @ZhangYu-Home
 
 [Plugins]
-ability_access_ctrl/ @chennian
-arkui/ @sunfei2021 @seaside_wu1 @lixingchi1 @sunbees @keerecles
+ability_access_ctrl/ @chennian @hehehe-li
+arkui/ @sunfei2021 @seaside_wu1 @keerecles
+bluetooth/ @lilong32 @tangjia15
+request/ @snakyhy @huaxin05
+notification_manager/ @wangsen1994 @HuYueRong
 
