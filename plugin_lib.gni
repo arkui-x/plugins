@@ -22,6 +22,8 @@ common_plugin_libs = [
   "arkui/advanced/segmentbuttonv2",
   "arkui/advanced/subheader",
   "arkui/advanced/toolbar",
+  "arkui/advanced/toolbarv2",
+  "arkui/advanced/toolbarcontainer",
   "arkui/advanced/counter",
   "arkui/advanced/filter",
   "arkui/advanced/progressbutton",
