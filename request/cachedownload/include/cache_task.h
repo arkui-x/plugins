@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "cache_types.h"
@@ -62,7 +63,7 @@ public:
 
     /** Clears the cancel callback to break reference cycles (e.g. when the
      *  task reaches a terminal state). */
-    void ClearCancelCallback() { cancelCallback_ = nullptr; }
+    void ClearCancelCallback();
 
     /** Resets the task for retry. */
     void Reset();
@@ -99,6 +100,10 @@ private:
     std::atomic<uint8_t> state_;
     std::atomic<int32_t> refCount_;
     CacheManager& cacheManager_;
+    // Guards cancelCallback_: Cancel() may run on another thread while the
+    // service thread is still setting/clearing it (std::function is not
+    // safe for concurrent call + destruction).
+    mutable std::mutex cancelCbMutex_;
     std::function<void()> cancelCallback_;
 };
 
