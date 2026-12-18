@@ -519,6 +519,11 @@ bool CacheHttpRequestAndroid::Start()
 {
     CDLOG_INFO("CacheHttpRequestAndroid::Start taskId=" CDLOG_FMT_PUBLIC_S,
                GetBriefTaskId(options_.url).c_str());
+    // Cancel may have finished this request before Start got here — never
+    // hand a dead request to Java (mirrors iOS Start()'s cancelled_ check).
+    if (finished_) {
+        return false;
+    }
     // TLCP (GM/T 0024) is not supported by the target platform's TLS stack.
     // Fail explicitly with an SSL-class error instead of silently downgrading
     // to plain TLS — matches iOS behavior and OHOS semantics where a TLCP
@@ -538,6 +543,12 @@ bool CacheHttpRequestAndroid::Start()
 
     {
         std::lock_guard<std::mutex> lock(g_requestsMutex);
+        // Re-check under the registration lock: Finish() (from Cancel) takes
+        // the same mutex, so this serializes registration against a
+        // concurrent cancel-erase and never registers a finished request.
+        if (finished_) {
+            return false;
+        }
         g_requests[reinterpret_cast<uintptr_t>(this)] = shared_from_this();
     }
 
@@ -546,6 +557,11 @@ bool CacheHttpRequestAndroid::Start()
     jobject config = CacheHttpClientAndroid::CreateRequestConfig(env, options_);
     if (config == nullptr) {
         env->DeleteLocalRef(jurl);
+        // The request was registered above but will never reach Java, so no
+        // callback will ever run — unregister now or the g_requests entry
+        // holds the shared_ptr forever (the map is the only strong owner at
+        // this point, and only the destructor erases it — a self-deadlock).
+        Finish();
         return false;
     }
     env->CallVoidMethod(clientRef_, executeRequestId_, callbackPtr, jurl, config);
@@ -556,6 +572,10 @@ bool CacheHttpRequestAndroid::Start()
         env->ExceptionClear();
         env->DeleteLocalRef(config);
         env->DeleteLocalRef(jurl);
+        // executeRequest threw: the request will never complete, so no
+        // callback will ever run — unregister now (see config==nullptr
+        // branch above) or the g_requests entry leaks this object forever.
+        Finish();
         return false;
     }
 

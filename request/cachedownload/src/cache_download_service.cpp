@@ -48,6 +48,45 @@ namespace {
 
     /** Milliseconds per second. */
     static constexpr int32_t MILLIS_PER_SEC = 1000;
+
+    // A success callback is registered per URL and the platform layer is
+    // expected to read the downloaded bytes synchronously (Image: onSuccess ->
+    // FetchBytes(url)). The cache is not a reliable source at that instant:
+    // RAM admission may have failed under quota pressure, the background file
+    // write may still be pending, and the consumer may Remove() the task as
+    // soon as the callback returns. Keep this completion's payload reachable
+    // through Fetch() for the whole dispatch, so "we told you it succeeded"
+    // always implies "you can read the bytes".
+    //
+    // Scopes are chained (re-entrant completion of the same URL restores the
+    // outer payload on unwind) and stored per thread, so completions being
+    // dispatched concurrently on other threads never observe each other's
+    // payload.
+    struct SuccessDataScope {
+        SuccessDataScope(CacheDownloadService* owner, std::string key,
+            std::shared_ptr<RamCache> payload)
+            : service(owner), url(std::move(key)), data(std::move(payload)), previous(current)
+        {
+            current = this;
+        }
+
+        ~SuccessDataScope()
+        {
+            current = previous;
+        }
+
+        SuccessDataScope(const SuccessDataScope&) = delete;
+        SuccessDataScope& operator=(const SuccessDataScope&) = delete;
+
+        CacheDownloadService* service;
+        std::string url;
+        std::shared_ptr<RamCache> data;
+        const SuccessDataScope* previous;
+
+        static thread_local const SuccessDataScope* current;
+    };
+
+    thread_local const SuccessDataScope* SuccessDataScope::current = nullptr;
 } // namespace
 
 // ============================================================
@@ -71,6 +110,11 @@ struct DownloadContext : public CacheHttpRequestCallback {
     // Cached brief task id — computed once per download to avoid repeated
     // full SHA-256 hashing in high-frequency OnData callbacks.
     std::string briefTaskId;
+
+    // Guards the request and self members: the cancel callback (service
+    // thread) resets them while HTTP-callback threads (Java/JNI or iOS
+    // delegate queue) may still be running through OnSuccess/OnFailed.
+    mutable std::mutex requestMutex;
 
     bool IsFinished() const
     {
@@ -162,19 +206,22 @@ void CacheDownloadService::Download(const std::string& url, const CacheDownloadO
 {
     CDLOG_INFO("Download taskId=" CDLOG_FMT_PUBLIC_S " strategy=" CDLOG_FMT_D,
         GetBriefTaskId(url).c_str(), (int)options.cacheStrategy);
-    // Check if already cached with LAZY strategy
-    if (options.cacheStrategy == CacheStrategy::LAZY && Contains(url)) {
+    // Check if already cached with LAZY strategy. Fetch the payload before
+    // notifying so the success callback can always read the delivered bytes.
+    const bool ramHit = options.cacheStrategy == CacheStrategy::LAZY && cacheManager_.HasInRam(url);
+    auto cached = options.cacheStrategy == CacheStrategy::LAZY ? cacheManager_.Fetch(url) : nullptr;
+    if (cached) {
         // Distinguish RAM-resident vs FILE-only cache hits — matches native
         // services.rs:614 "fetch success" (RAM) vs services.rs:623 "read local
         // success" (file loaded back to RAM).
-        if (cacheManager_.HasInRam(url)) {
+        if (ramHit) {
             CDLOG_INFO("Download cache hit (RAM) taskId=" CDLOG_FMT_PUBLIC_S,
                        GetBriefTaskId(url).c_str());
         } else {
             CDLOG_INFO("Download cache hit (FILE) taskId=" CDLOG_FMT_PUBLIC_S,
                        GetBriefTaskId(url).c_str());
         }
-        NotifySuccess(url);
+        NotifySuccess(url, cached);
         return;
     }
 
@@ -213,6 +260,15 @@ void CacheDownloadService::Cancel(const std::string& url)
 
 std::shared_ptr<RamCache> CacheDownloadService::Fetch(const std::string& url)
 {
+    // While a success dispatch is in flight on this thread, the payload that
+    // was just delivered is authoritative: it must be readable regardless of
+    // what happened to the cache (quota rejection, delayed file write, or a
+    // concurrent Remove from the consumer itself).
+    for (auto scope = SuccessDataScope::current; scope != nullptr; scope = scope->previous) {
+        if (scope->service == this && scope->url == url && scope->data) {
+            return scope->data;
+        }
+    }
     return cacheManager_.Fetch(url);
 }
 
@@ -459,15 +515,21 @@ void CacheDownloadService::ExecuteDownload(const std::string& url,
     // Otherwise Cancel() on another thread can read cancelCallback_ concurrently
     // with this write (data race on std::function → UB).
     handle->SetCancelCallback([ctx]() {
-        if (ctx->request) {
-            ctx->request->Cancel();
-            // Drop the ctx->request reference after Cancel() returns. Any
-            // pending NSURLSession blocks still hold the request via
-            // shared_ptr, so it is destroyed only after the delegate queue
-            // drains — this breaks the ctx<->request cycle without a UAF.
+        std::shared_ptr<CacheHttpRequest> request;
+        {
+            std::lock_guard<std::mutex> lock(ctx->requestMutex);
+            request = ctx->request;
             ctx->request.reset();
+            ctx->self.reset();
         }
-        ctx->self.reset();
+        // Cancel outside the lock: the request may complete synchronously and
+        // re-enter service code that takes the same mutex (Finish → OnFailed
+        // path). Any pending NSURLSession blocks still hold the request via
+        // shared_ptr, so it is destroyed only after the delegate queue drains
+        // — this breaks the ctx<->request cycle without a UAF.
+        if (request) {
+            request->Cancel();
+        }
     });
 
     {
@@ -491,13 +553,9 @@ void CacheDownloadService::StartDownload(const std::shared_ptr<DownloadContext>&
     CDLOG_DEBUG("StartDownload taskId=" CDLOG_FMT_PUBLIC_S " attempt=" CDLOG_FMT_ZU,
         GetBriefTaskId(ctx->url).c_str(), ctx->attemptCount);
     if (!client) {
-        ctx->handle->state_.store(TASK_STATE_FAIL);
         CDLOG_ERROR("StartDownload failed: HTTP client null taskId=" CDLOG_FMT_PUBLIC_S,
             GetBriefTaskId(ctx->url).c_str());
-        NotifyError(ctx->url, CacheDownloadError(ErrorCode::OTHERS, -1, "Failed to create HTTP client"));
-        ctx->handle->ClearCancelCallback();
-        ctx->request.reset();
-        ctx->self.reset();
+        FailAttempt(ctx, "Failed to create HTTP client");
         return;
     }
 
@@ -513,27 +571,56 @@ void CacheDownloadService::StartDownload(const std::shared_ptr<DownloadContext>&
     requestOptions.sslType = ctx->options.sslType;
     requestOptions.caPath = ctx->options.caPath;
 
-    ctx->request = client->NewRequest(requestOptions, ctx);
-    if (!ctx->request) {
-        ctx->handle->state_.store(TASK_STATE_FAIL);
+    // Keep the request in a local strong reference: Start() is invoked
+    // through it, so the object is guaranteed alive even if a concurrent
+    // Cancel() already dropped the context's member reference.
+    std::shared_ptr<CacheHttpRequest> request = client->NewRequest(requestOptions, ctx);
+    if (!request) {
         CDLOG_ERROR("StartDownload failed: HTTP request null taskId=" CDLOG_FMT_PUBLIC_S,
             GetBriefTaskId(ctx->url).c_str());
-        NotifyError(ctx->url, CacheDownloadError(ErrorCode::OTHERS, -1, "Failed to create HTTP request"));
-        ctx->handle->ClearCancelCallback();
-        ctx->request.reset();
-        ctx->self.reset();
+        FailAttempt(ctx, "Failed to create HTTP request");
         return;
     }
 
-    if (!ctx->request->Start()) {
-        ctx->handle->state_.store(TASK_STATE_FAIL);
+    bool cancelled = false;
+    {
+        std::lock_guard<std::mutex> lock(ctx->requestMutex);
+        if (ctx->handle->IsFinished()) {
+            // Cancelled between publication and here — the request object
+            // never entered the context; cancel it so it never reaches Java.
+            cancelled = true;
+        } else {
+            ctx->request = request;
+        }
+    }
+    if (cancelled) {
+        request->Cancel();
+        return;
+    }
+
+    if (!request->Start()) {
         CDLOG_ERROR("StartDownload failed: HTTP request start failed taskId=" CDLOG_FMT_PUBLIC_S,
             GetBriefTaskId(ctx->url).c_str());
-        NotifyError(ctx->url, CacheDownloadError(ErrorCode::OTHERS, -1, "Failed to start HTTP request"));
-        ctx->handle->ClearCancelCallback();
+        FailAttempt(ctx, "Failed to start HTTP request");
+        return;
+    }
+}
+
+void CacheDownloadService::FailAttempt(const std::shared_ptr<DownloadContext>& ctx,
+    const std::string& message)
+{
+    // RUNNING → FAIL via CAS: a concurrently-cancelled task must not get its
+    // state overwritten nor error callbacks dispatched (matches native
+    // task.rs, where finish-flag arbitration drops callbacks after cancel).
+    uint8_t expected = TASK_STATE_RUNNING;
+    if (ctx->handle->state_.compare_exchange_strong(expected, TASK_STATE_FAIL)) {
+        NotifyError(ctx->url, CacheDownloadError(ErrorCode::OTHERS, -1, message));
+    }
+    ctx->handle->ClearCancelCallback();
+    {
+        std::lock_guard<std::mutex> lock(ctx->requestMutex);
         ctx->request.reset();
         ctx->self.reset();
-        return;
     }
 }
 
@@ -542,16 +629,28 @@ void CacheDownloadService::RetryDownload(const std::shared_ptr<DownloadContext>&
     if (!ctx || !ctx->handle) {
         return;
     }
+    if (ctx->handle->IsFinished()) {
+        // Cancelled (or otherwise finished) meanwhile — never resurrect the
+        // task (native reset() is a no-op after the finish flag is set).
+        return;
+    }
 
-    // Reset task state to allow retry
-    ctx->handle->Reset();
-    ctx->handle->state_.store(TASK_STATE_RUNNING);
+    // The task state stays RUNNING on this path; resetting it here would
+    // resurrect a concurrently-cancelled task.
     CDLOG_INFO("RetryDownload taskId=" CDLOG_FMT_PUBLIC_S " attempt=" CDLOG_FMT_ZU " maxRetry=" CDLOG_FMT_ZU,
         GetBriefTaskId(ctx->url).c_str(), ctx->attemptCount, ctx->retryOptions.maxRetryCount);
 
     // Retry after a short delay. In production this should be scheduled
     // asynchronously; for the first version we spawn a detached thread.
-    auto self = ctx->self;
+    std::shared_ptr<DownloadContext> self;
+    {
+        std::lock_guard<std::mutex> lock(ctx->requestMutex);
+        self = ctx->self;
+    }
+    if (!self) {
+        // Cancelled meanwhile — the context already dropped its self ref.
+        return;
+    }
     std::thread([self]() {
         std::this_thread::sleep_for(std::chrono::seconds(RETRY_CHECK_INTERVAL_SEC));
         if (self && self->service && !self->IsFinished()) {
@@ -616,7 +715,10 @@ void DownloadContext::OnSuccess(const CacheHttpResponseInfo& info)
     responseCode = info.statusCode;
     CDLOG_INFO("OnSuccess taskId=" CDLOG_FMT_PUBLIC_S " statusCode=" CDLOG_FMT_D " size=" CDLOG_FMT_ZU,
         GetBriefTaskId(url).c_str(), responseCode, ramCache->Size());
-    ramCache->FinishWrite();
+    // RAM admission happens in CacheManager::OnDownloadComplete, after it has
+    // rotated the LRU to make room for the payload. Finalizing here (before
+    // admission) would reserve against a full cache that still has cold
+    // entries to evict, and would report a spurious FinishWrite failure.
 
     DownloadInfo downloadInfo = BuildDownloadInfo(
         static_cast<int64_t>(ramCache->Size()), metrics, startTime);
@@ -632,15 +734,29 @@ void DownloadContext::OnSuccess(const CacheHttpResponseInfo& info)
         }
     }
 
-    handle->state_.store(TASK_STATE_SUCCESS);
-    service->cacheManager_.OnDownloadComplete(std::move(ramCache));
-    service->NotifySuccess(url);
+    // RUNNING → SUCCESS via CAS: a concurrently-cancelled task must not get
+    // its state overwritten nor success callbacks dispatched (matches native
+    // task.rs, where finish-flag arbitration drops callbacks after cancel).
+    uint8_t expectedState = TASK_STATE_RUNNING;
+    if (!handle->state_.compare_exchange_strong(expectedState, TASK_STATE_SUCCESS)) {
+        return;
+    }
+    // Keep the completed payload alive across the success dispatch: the
+    // callback is expected to read these exact bytes synchronously, and the
+    // cache itself may be unable (quota) or unwilling (concurrent Remove) to
+    // serve them at that moment.
+    auto completed = std::shared_ptr<RamCache>(std::move(ramCache));
+    service->cacheManager_.CacheCompletedDownload(completed);
+    service->NotifySuccess(url, completed);
     handle->ClearCancelCallback();
     // Terminal state: drop the request reference to break the ctx<->request
     // cycle. The request itself is destroyed once any pending session blocks
     // release their shared_ptr captures.
-    request.reset();
-    self.reset();
+    {
+        std::lock_guard<std::mutex> lock(requestMutex);
+        request.reset();
+        self.reset();
+    }
 }
 
 void DownloadContext::OnFailed(int errorCode, const std::string& message)
@@ -668,11 +784,25 @@ void DownloadContext::OnFailed(int errorCode, const std::string& message)
         attemptCount++;
         CDLOG_INFO("OnFailed retrying taskId=" CDLOG_FMT_PUBLIC_S " attempt=" CDLOG_FMT_ZU,
             GetBriefTaskId(url).c_str(), attemptCount);
-        service->RetryDownload(self);
+        std::shared_ptr<DownloadContext> retryCtx;
+        {
+            std::lock_guard<std::mutex> lock(requestMutex);
+            retryCtx = self;
+        }
+        if (retryCtx) {
+            // A cancelled task already dropped its self reference — skip.
+            service->RetryDownload(retryCtx);
+        }
         return;
     }
 
-    handle->state_.store(TASK_STATE_FAIL);
+    // RUNNING → FAIL via CAS: a concurrently-cancelled task must not get its
+    // state overwritten nor error callbacks dispatched (matches native
+    // task.rs, where finish-flag arbitration drops callbacks after cancel).
+    uint8_t expectedState = TASK_STATE_RUNNING;
+    if (!handle->state_.compare_exchange_strong(expectedState, TASK_STATE_FAIL)) {
+        return;
+    }
 
     CacheDownloadError error(cls.ec, errorCode, cls.effectiveMessage);
 
@@ -694,12 +824,18 @@ void DownloadContext::OnFailed(int errorCode, const std::string& message)
     // Terminal state: drop the request reference to break the ctx<->request
     // cycle (symmetric with OnSuccess). Pending session blocks keep the
     // request alive via shared_ptr until the delegate queue drains.
-    request.reset();
-    self.reset();
+    {
+        std::lock_guard<std::mutex> lock(requestMutex);
+        request.reset();
+        self.reset();
+    }
 }
 
-void CacheDownloadService::NotifySuccess(const std::string& url)
+void CacheDownloadService::NotifySuccess(const std::string& url, const std::shared_ptr<RamCache>& data)
 {
+    // Serve this completion's bytes through Fetch() for the whole callback
+    // dispatch, independent of cache quota/eviction/file-write timing.
+    const SuccessDataScope deliveryScope(this, url, data);
     // Clean up task
     {
         std::lock_guard<std::mutex> lock(tasksMutex_);

@@ -82,7 +82,7 @@ void CacheManager::SetRamCacheSize(uint64_t size)
     std::lock_guard<std::mutex> lock(ramMutex_);
     ramSpace_.ChangeTotalSize(size);
     // Trigger eviction if needed
-    ApplyRamSpace(0);
+    EnsureRamSpace(0);
 }
 
 void CacheManager::SetFileCacheSize(uint64_t size)
@@ -198,7 +198,6 @@ void CacheManager::Remove(const std::string& taskId)
         std::lock_guard<std::mutex> lock(fileMutex_);
         fileCache_.Remove(taskId);
         backupRams_.erase(taskId);
-        fileLoadOnce_.erase(taskId);
         writeEpochs_[taskId]++;
         startupFileHashes_.erase(FileCache::HashKey(taskId));
     }
@@ -218,23 +217,35 @@ void CacheManager::OnDownloadComplete(std::unique_ptr<RamCache> cache)
         return;
     }
 
-    bool isCached = cache->FinishWrite();
+    CacheCompletedDownload(std::shared_ptr<RamCache>(std::move(cache)));
+}
 
-    auto sharedCache = std::shared_ptr<RamCache>(std::move(cache));
-    CDLOG_INFO("OnDownloadComplete taskId=" CDLOG_FMT_PUBLIC_S " isCached=" CDLOG_FMT_D " size=" CDLOG_FMT_ZU,
-        GetBriefTaskId(sharedCache->TaskId()).c_str(), isCached ? 1 : 0, sharedCache->Size());
-
-    if (isCached) {
-        UpdateRamCache(sharedCache);
+void CacheManager::CacheCompletedDownload(const std::shared_ptr<RamCache>& cache)
+{
+    if (!cache) {
+        return;
     }
+
+    const bool isCached = UpdateRamCache(cache);
+    auto sharedCache = cache;
+    CDLOG_INFO("OnDownloadComplete taskId=" CDLOG_FMT_PUBLIC_S " isCached=" CDLOG_FMT_D " delivered=backup "
+        "size=" CDLOG_FMT_ZU,
+        GetBriefTaskId(sharedCache->TaskId()).c_str(), isCached ? 1 : 0, sharedCache->Size());
 
     // Schedule background file write. Capture the invalidation epochs now so
     // the write can abort if the entry is evicted/removed before it starts.
+    // Insert the backup RAM synchronously (same critical section as the epoch
+    // capture): matches native manage.rs update_file_cache, which inserts
+    // backup_rams before spawning the file write. This closes the delivery
+    // race — NotifySuccess may trigger FetchBytes before the background
+    // thread runs, and backup is the only index holding the data when
+    // isCached is 0.
     uint64_t globalEpoch = 0;
     uint64_t taskEpoch = 0;
     std::string taskId = sharedCache->TaskId();
     {
         std::lock_guard<std::mutex> lock(fileMutex_);
+        backupRams_[taskId] = sharedCache;
         globalEpoch = writeEpochGlobal_;
         auto it = writeEpochs_.find(taskId);
         taskEpoch = (it != writeEpochs_.end()) ? it->second : 0;
@@ -296,7 +307,6 @@ void CacheManager::ClearFileCache(const std::unordered_set<std::string>& running
             std::lock_guard<std::mutex> lock(fileMutex_);
             fileCache_.Remove(taskId);
             backupRams_.erase(taskId);
-            fileLoadOnce_.erase(taskId);
             writeEpochs_[taskId]++;
             startupFileHashes_.erase(FileCache::HashKey(taskId));
         }
@@ -355,9 +365,9 @@ void CacheManager::SetTaskRunner(TaskRunner runner)
 // Internal helpers
 // ============================================================
 
-bool CacheManager::ApplyRamSpace(uint64_t size)
+bool CacheManager::EnsureRamSpace(uint64_t size)
 {
-    // ramMutex_ must be held by caller
+    // ramMutex_ must be held by caller.
     if (size > MAX_CACHE_SIZE) {
         return false;
     }
@@ -365,10 +375,14 @@ bool CacheManager::ApplyRamSpace(uint64_t size)
     size_t guard = 0;
     size_t lastCount = SIZE_MAX;
     while (guard <= EVICTION_GUARD_LIMIT) {
-        if (ramSpace_.ApplyCacheSize(size)) {
+        const uint64_t capacity = ramSpace_.TotalCapacity();
+        const uint64_t used = ramSpace_.UsedCapacity();
+        if (used <= capacity && size <= capacity - used) {
             return true;
         }
-        // Try to evict the LRU entry from RAM
+        // Try to evict the LRU entry from RAM. Entries are evicted from the
+        // LRU index regardless of external/backup references, matching the
+        // native apply_cache pop loop (manage.rs apply_cache).
         std::string oldestKey;
         size_t count = 0;
         ramCache_.ForEach([&](const std::string& key, const std::shared_ptr<RamCache>&) {
@@ -379,16 +393,12 @@ bool CacheManager::ApplyRamSpace(uint64_t size)
         if (count == 0 || oldestKey.empty()) {
             return false; // Nothing to evict
         }
-        // If the entry count did not shrink since the last iteration, eviction
-        // failed to reclaim space (another caller still holds a shared_ptr to the
-        // RamCache, so its destructor did not release the bytes). Bail out
-        // instead of spinning forever — the entry simply won't be RAM-cached.
         if (count >= lastCount) {
             return false;
         }
         lastCount = count;
         ramCache_.Remove(oldestKey);
-        CDLOG_WARN("ApplyRamSpace evict key=" CDLOG_FMT_PUBLIC_S, GetBriefTaskId(oldestKey).c_str());
+        CDLOG_WARN("EnsureRamSpace evict key=" CDLOG_FMT_PUBLIC_S, GetBriefTaskId(oldestKey).c_str());
         ++guard;
     }
     return false;
@@ -423,10 +433,11 @@ bool CacheManager::ApplyFileSpace(uint64_t size, std::vector<std::string>& evict
         }
         fileCache_.Remove(oldestKey);
         fileSpace_.Release(evictedSize);
-        fileLoadOnce_.erase(oldestKey);
-        // Drop any in-flight backup RAM and invalidate its queued background
-        // write so Contains() stops seeing the entry immediately.
-        backupRams_.erase(oldestKey);
+        // Invalidate the queued background write so the file index cannot be
+        // resurrected after eviction. The backup RAM is deliberately kept:
+        // eviction only affects the file index and the on-disk file (native
+        // try_apply_size pops files only), and data already delivered through
+        // backup must stay readable.
         writeEpochs_[oldestKey]++;
         startupFileHashes_.erase(FileCache::HashKey(oldestKey));
         evictedTasks.push_back(oldestKey);
@@ -436,12 +447,25 @@ bool CacheManager::ApplyFileSpace(uint64_t size, std::vector<std::string>& evict
     return false;
 }
 
-void CacheManager::UpdateRamCache(std::shared_ptr<RamCache> cache)
+bool CacheManager::UpdateRamCache(const std::shared_ptr<RamCache>& cache)
 {
     std::lock_guard<std::mutex> lock(ramMutex_);
-    // Ensure space is available
-    ApplyRamSpace(cache->Size());
+    // A forced update must not leave an older response in the RAM index.
+    ramCache_.Remove(cache->TaskId());
+    if (cache->Size() > ramSpace_.TotalCapacity() || cache->Size() > MAX_CACHE_SIZE) {
+        return false;
+    }
+    // Only RamCache reserves bytes and releases them in its destructor. The
+    // manager can evict LRU entries to make room, but must not reserve again.
+    if (!cache->FinishWrite() &&
+        (!EnsureRamSpace(cache->Size()) || !cache->FinishWrite())) {
+        return false;
+    }
+    if (!EnsureRamSpace(0)) {
+        return false;
+    }
     ramCache_.Put(cache->TaskId(), cache);
+    return true;
 }
 
 void CacheManager::WriteToFileInBackground(const std::string& taskId,
@@ -461,6 +485,19 @@ void CacheManager::WriteToFileInBackground(const std::string& taskId,
         if (globalEpoch != writeEpochGlobal_ || taskEpoch != curTaskEpoch) {
             CDLOG_WARN("WriteToFileInBackground aborted (epoch changed) taskId=" CDLOG_FMT_PUBLIC_S,
                 GetBriefTaskId(taskId).c_str());
+            // The entry was invalidated (evicted/removed/cleared) after this
+            // write was queued, so the file index must not be resurrected.
+            // The backup this generation inserted in OnDownloadComplete has no
+            // later cleanup path (the normal one runs only when the write
+            // completes — native manage.rs update_file_cache spawns
+            // unconditionally and cleans up at the end), so drop it here.
+            // Identity guard: only erase when the map still holds this
+            // generation's cache — a re-download may have replaced it with a
+            // newer backup, and Remove/ClearFileCache already erased theirs.
+            auto backupIt = backupRams_.find(taskId);
+            if (backupIt != backupRams_.end() && backupIt->second == cache) {
+                backupRams_.erase(backupIt);
+            }
             return;
         }
 
@@ -470,7 +507,6 @@ void CacheManager::WriteToFileInBackground(const std::string& taskId,
             fileSpace_.Release(*existing);
         }
         fileCache_.Remove(taskId);
-        fileLoadOnce_.erase(taskId);
 
         // Try to allocate space for the new file, evicting LRU entries if needed.
         // (ApplyFileSpace handles eviction + allocation; no spurious Release.)
@@ -479,8 +515,13 @@ void CacheManager::WriteToFileInBackground(const std::string& taskId,
         // Register the file cache entry
         fileCache_.Put(taskId, cache->Size());
 
-        // Store backup RAM reference while writing
-        backupRams_[taskId] = cache;
+        // Store backup RAM reference while writing. Insert only if absent —
+        // OnDownloadComplete already inserted the freshly downloaded cache;
+        // overwriting here would let a stale re-download for the same taskId
+        // clobber the data being delivered through the existing backup.
+        if (backupRams_.find(taskId) == backupRams_.end()) {
+            backupRams_[taskId] = cache;
+        }
     }
 
     // Remove evicted files from disk (outside the fileMutex_ to avoid deadlock
@@ -500,10 +541,16 @@ void CacheManager::WriteToFileInBackground(const std::string& taskId,
     // 4. Signal next operation
     SignalNextFileOp(taskId);
 
-    // 5. Clean up backup RAM reference
+    // 5. Clean up backup RAM reference. Identity-guarded: a concurrent
+    // re-download for the same URL may have installed a newer backup in
+    // OnDownloadComplete; erasing unconditionally by key would punch a
+    // transient hole into that newer generation's delivery window.
     {
         std::lock_guard<std::mutex> lock(fileMutex_);
-        backupRams_.erase(taskId);
+        auto backupIt = backupRams_.find(taskId);
+        if (backupIt != backupRams_.end() && backupIt->second == cache) {
+            backupRams_.erase(backupIt);
+        }
     }
 }
 
@@ -511,16 +558,14 @@ std::shared_ptr<RamCache> CacheManager::FinalizeLoadedRam(const std::string& tas
                                                           std::unique_ptr<RamCache> ramCache)
 {
     if (ramCache) {
-        ramCache->FinishWrite();
         auto shared = std::shared_ptr<RamCache>(std::move(ramCache));
-        if (shared->IsCached()) {
-            UpdateRamCache(shared);
-        }
-        // Mark as loaded only after a successful read so a transient failure
-        // remains recoverable on the next Fetch (OH OnceLock retry semantics).
-        std::lock_guard<std::mutex> flock(fileMutex_);
-        fileLoadOnce_[taskId] = true;
-        CDLOG_INFO("LoadRamFromFile success taskId=" CDLOG_FMT_PUBLIC_S, GetBriefTaskId(taskId).c_str());
+        const bool inRam = UpdateRamCache(shared);
+        // The payload could not be admitted to RAM (quota full): it is returned
+        // to this caller but not retained. Deliberately do NOT remember the
+        // task as "already loaded" — a later Fetch must be able to read the
+        // file again instead of being answered with an empty result forever.
+        CDLOG_INFO("LoadRamFromFile success taskId=" CDLOG_FMT_PUBLIC_S " inRam=" CDLOG_FMT_D,
+            GetBriefTaskId(taskId).c_str(), inRam ? 1 : 0);
         return shared;
     }
 
@@ -528,7 +573,6 @@ std::shared_ptr<RamCache> CacheManager::FinalizeLoadedRam(const std::string& tas
     // a future Fetch can retry instead of being permanently poisoned.
     {
         std::lock_guard<std::mutex> flock(fileMutex_);
-        fileLoadOnce_.erase(taskId);
         fileCache_.Remove(taskId);
     }
     CDLOG_ERROR("LoadRamFromFile failed taskId=" CDLOG_FMT_PUBLIC_S, GetBriefTaskId(taskId).c_str());
@@ -547,11 +591,6 @@ CacheManager::FileLoadAction CacheManager::PrepareFileForLoad(
     if (it != backupRams_.end()) {
         backupRam = it->second;
         return FileLoadAction::kReturnBackup;
-    }
-
-    // Check if already loaded (Once semantics)
-    if (fileLoadOnce_.count(taskId) > 0) {
-        return FileLoadAction::kSkip;
     }
 
     if (!fileCache_.Contains(taskId)) {
@@ -576,8 +615,6 @@ CacheManager::FileLoadAction CacheManager::PrepareFileForLoad(
         fileCache_.Put(taskId, fileSize);
     }
 
-    // Mark as loaded (Once semantics)
-    fileLoadOnce_[taskId] = true;
     return FileLoadAction::kContinue;
 }
 

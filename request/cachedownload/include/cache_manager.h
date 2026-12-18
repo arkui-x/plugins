@@ -80,7 +80,8 @@ private:
  * - RAM cache: LRU with SpaceManager for capacity tracking (default 20MB)
  * - File cache: LRU with SpaceManager for capacity tracking (default 100MB)
  * - Serialized file operations per task to prevent corruption
- * - File→RAM lazy loading with Once semantics
+ * - File→RAM lazy loading when the data is not RAM-resident (repeatable;
+ *   a task is not remembered as "already loaded")
  * - Background file writing on download completion
  *
  * Ported from: request_request/common/cache_core/src/manage.rs → CacheManager
@@ -152,6 +153,9 @@ public:
      */
     void OnDownloadComplete(std::unique_ptr<RamCache> cache);
 
+    /** Stores a completed result while the caller retains it for success callbacks. */
+    void CacheCompletedDownload(const std::shared_ptr<RamCache>& cache);
+
     /**
      * Reads a task's cached file into RAM without inserting it into the cache.
      * Used during service startup to serve from local files before restore.
@@ -196,14 +200,14 @@ private:
     // Internal helpers
     // ============================================================
 
-    /** Attempts to allocate RAM cache space, evicting LRU entries if needed. */
-    bool ApplyRamSpace(uint64_t size);
+    /** Makes RAM space available without reserving it; RamCache owns reservations. */
+    bool EnsureRamSpace(uint64_t size);
 
     /** Attempts to allocate file cache space, evicting LRU entries if needed. */
     bool ApplyFileSpace(uint64_t size, std::vector<std::string>& evictedTasks);
 
-    /** Updates the primary RAM LRU with a cache entry. */
-    void UpdateRamCache(std::shared_ptr<RamCache> cache);
+    /** Finalizes the reservation and retains the entry if RAM quota permits it. */
+    bool UpdateRamCache(const std::shared_ptr<RamCache>& cache);
 
     /** Background: writes RamCache data to a file. Aborts if the entry was
      * invalidated (epochs changed) after the write was queued. */
@@ -211,13 +215,15 @@ private:
                                   std::shared_ptr<RamCache> cache,
                                   uint64_t globalEpoch, uint64_t taskEpoch);
 
-    /** Lazy-load RAM from file cache with Once semantics. */
+    /** Loads a task's file into RAM when it is not already RAM-resident. The
+     *  read is repeatable: a payload that cannot remain in RAM is returned to
+     *  the caller and re-read on the next Fetch instead of being suppressed. */
     std::shared_ptr<RamCache> LoadRamFromFile(const std::string& taskId);
 
     /** Result of checking file cache state before loading. */
     enum class FileLoadAction {
         kReturnBackup,  // Backup RAM cache found, return it directly
-        kSkip,          // Already loaded or no file on disk
+        kSkip,          // No readable file on disk for this task
         kContinue,      // Proceed with file read
     };
 
@@ -257,7 +263,6 @@ private:
     LRUCache<uint64_t> fileCache_;          // taskId → file size
     SpaceManager fileSpace_;
     std::unordered_map<std::string, std::shared_ptr<RamCache>> backupRams_;
-    std::unordered_map<std::string, bool> fileLoadOnce_;  // taskId → has been loaded
     // Write invalidation epochs (guarded by fileMutex_): a background file
     // write queued by OnDownloadComplete captures these and aborts if an
     // eviction/removal bumped them before the write started — otherwise the
