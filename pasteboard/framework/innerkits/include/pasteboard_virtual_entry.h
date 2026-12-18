@@ -121,6 +121,23 @@ struct FuseNode {
     }
 };
 
+enum class VirtualTreeError : int32_t {
+    NONE = 0,
+    FILE_NAME,
+    FILE_ID,
+    DEPTH,
+    COUNT,
+    FILE_NAME_DUP,
+    FILE_ID_DUP,
+};
+
+// Validates a virtual-file tree built from API input. Unlike the
+// deserialize-time node validation, a file node may carry size = -1
+// (unknown until the onStat callback runs), so size is not checked here.
+// Name uniqueness is per-directory (sibling scope, FUSE resolves names per
+// level); file id uniqueness is per-tree (content callbacks carry id only).
+VirtualTreeError ValidateVirtualFileTree(const FuseNode &root);
+
 std::vector<uint8_t> SerializeTree(const FuseNode &root);
 std::shared_ptr<FuseNode> DeserializeTree(const std::vector<uint8_t> &blob);
 
