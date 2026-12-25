@@ -77,6 +77,13 @@ int32_t AudioRoutingManager::UnsetPreferredOutputDeviceChangeCallback(
     return ERR_NOT_SUPPORTED;
 }
 
+int32_t AudioRoutingManager::GetPreferredOutputDeviceInfoExtByFilter(const sptr<AudioRendererFilter> &filter,
+    std::vector<std::shared_ptr<AudioPreferredDeviceInfo>> &infos)
+{
+    AUDIO_WARNING_LOG("%{public}s is not supported.", __func__);
+    return ERR_NOT_SUPPORTED;
+}
+
 int32_t AudioRoutingManager::SetPreferredOutputDeviceExtChangeCallback(const AudioRendererFilter &filter,
     const std::shared_ptr<AudioPreferredOutputDeviceExtChangeCallback> &callback)
 {
