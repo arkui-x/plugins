@@ -49,6 +49,7 @@ static const char METHOD_LOADURL[] = "loadUrl";
 static const char METHOD_LOADDATA[] = "loadData";
 
 static const char METHOD_GETURL[] = "getUrl";
+static const char METHOD_GET_LAST_JS_PROXY_CALLING_FRAME_URL[] = "getLastJavascriptProxyCallingFrameUrl";
 
 static const char METHOD_ACCESSFORWARD[] = "accessForward";
 
@@ -141,6 +142,7 @@ static const char SIGNATURE_LOADURL[] = "(JLjava/lang/String;Ljava/util/HashMap;
 static const char SIGNATURE_LOADDATA[] = "(JLjava/util/HashMap;)V";
 
 static const char SIGNATURE_GETURL[] = "(J)Ljava/lang/String;";
+static const char SIGNATURE_GET_LAST_JS_PROXY_CALLING_FRAME_URL[] = "(J)Ljava/lang/String;";
 
 static const char SIGNATURE_ACCESSFORWARD[] = "(J)Ljava/lang/String;";
 
@@ -235,6 +237,7 @@ struct {
     jmethodID loadUrl;
     jmethodID loadData;
     jmethodID getUrl;
+    jmethodID getLastJavascriptProxyCallingFrameUrl;
     jmethodID accessForward;
     jmethodID accessBackward;
     jmethodID forward;
@@ -307,6 +310,9 @@ void WebviewControllerJni::NativeInit(JNIEnv* env, jobject jobj)
     g_webWebviewClass.loadUrl = env->GetMethodID(cls, METHOD_LOADURL, SIGNATURE_LOADURL);
     g_webWebviewClass.loadData = env->GetMethodID(cls, METHOD_LOADDATA, SIGNATURE_LOADDATA);
     g_webWebviewClass.getUrl = env->GetMethodID(cls, METHOD_GETURL, SIGNATURE_GETURL);
+    g_webWebviewClass.getLastJavascriptProxyCallingFrameUrl =
+        env->GetMethodID(cls, METHOD_GET_LAST_JS_PROXY_CALLING_FRAME_URL,
+        SIGNATURE_GET_LAST_JS_PROXY_CALLING_FRAME_URL);
     g_webWebviewClass.accessForward = env->GetMethodID(cls, METHOD_ACCESSFORWARD, SIGNATURE_ACCESSFORWARD);
     g_webWebviewClass.accessBackward = env->GetMethodID(cls, METHOD_ACCESSBACKWARD, SIGNATURE_ACCESSBACKWARD);
     g_webWebviewClass.forward = env->GetMethodID(cls, METHOD_FORWARD, SIGNATURE_FORWARD);
@@ -1883,4 +1889,30 @@ std::string WebviewControllerJni::GetUserAgent(int id)
     }
     return result;
 }
+
+std::string WebviewControllerJni::GetLastJavascriptProxyCallingFrameUrl(int id)
+{
+    auto env = ARKUI_X_Plugin_GetJniEnv();
+    if (!(env) || !(g_webWebviewClass.globalRef) ||
+        !(g_webWebviewClass.getLastJavascriptProxyCallingFrameUrl)) {
+        return "";
+    }
+    jstring jResult = static_cast<jstring>(
+        env->CallObjectMethod(g_webWebviewClass.globalRef,
+        g_webWebviewClass.getLastJavascriptProxyCallingFrameUrl, id));
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return "";
+    }
+    std::string result;
+    const char* content = env->GetStringUTFChars(jResult, nullptr);
+    if (content != nullptr) {
+        result = content;
+        env->ReleaseStringUTFChars(jResult, content);
+    }
+    env->DeleteLocalRef(jResult);
+    return result;
+}
+
 }

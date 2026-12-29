@@ -633,6 +633,16 @@ napi_value NapiWebviewController::GetUrl(napi_env env, napi_callback_info info)
     return result;
 }
 
+napi_value NapiWebviewController::GetLastJavascriptProxyCallingFrameUrl(napi_env env, napi_callback_info info)
+{
+    napi_value result = nullptr;
+    WebviewController *webviewController = GetWebviewController(env, info);
+    CHECK_NULL_RETURN(webviewController, result);
+    std::string url = webviewController->GetLastJavascriptProxyCallingFrameUrl();
+    napi_create_string_utf8(env, url.c_str(), url.length(), &result);
+    return result;
+}
+
 napi_value NapiWebviewController::AccessForward(napi_env env, napi_callback_info info)
 {
     napi_value result = nullptr;
@@ -2038,6 +2048,8 @@ napi_value NapiWebviewController::Init(napi_env env, napi_value exports)
         DECLARE_NAPI_FUNCTION("innerSetHapPath", NapiWebviewController::InnerSetHapPath),
         DECLARE_NAPI_FUNCTION("loadData", NapiWebviewController::LoadData),
         DECLARE_NAPI_FUNCTION("getUrl", NapiWebviewController::GetUrl),
+        DECLARE_NAPI_FUNCTION("getLastJavascriptProxyCallingFrameUrl",
+            NapiWebviewController::GetLastJavascriptProxyCallingFrameUrl),
         DECLARE_NAPI_FUNCTION("accessForward", NapiWebviewController::AccessForward),
         DECLARE_NAPI_FUNCTION("accessBackward", NapiWebviewController::AccessBackward),
         DECLARE_NAPI_FUNCTION("forward", NapiWebviewController::Forward),
