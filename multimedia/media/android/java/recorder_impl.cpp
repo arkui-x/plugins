@@ -40,7 +40,7 @@ int32_t RecorderImpl::Init()
     return MSERR_OK;
 }
 
-int32_t RecorderImpl::GetAVRecorderConfig(ConfigMap &configMap)
+int32_t RecorderImpl::GetAVRecorderConfig(AVRecorderConfigInfo &config)
 {
     return MSERR_OK;
 }
